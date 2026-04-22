@@ -1,8 +1,12 @@
-from openai import AsyncOpenAI
+import httpx
 
 from config import OPENAI_API_KEY, OPENAI_MODEL
 
-client = AsyncOpenAI(api_key=OPENAI_API_KEY)
+API_URL = "https://api.openai.com/v1/responses"
+HEADERS = {
+    "Authorization": f"Bearer {OPENAI_API_KEY}",
+    "Content-Type": "application/json",
+}
 
 
 def _dialog_to_text(messages: list[dict]) -> str:
@@ -13,20 +17,50 @@ def _dialog_to_text(messages: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def _extract_output_text(payload: dict) -> str:
+    text = payload.get("output_text", "").strip()
+    if text:
+        return text
+
+    chunks = []
+    for item in payload.get("output", []):
+        if item.get("type") != "message":
+            continue
+        for content in item.get("content", []):
+            if content.get("type") == "output_text":
+                value = content.get("text", "").strip()
+                if value:
+                    chunks.append(value)
+
+    result = "\n".join(chunks).strip()
+    if not result:
+        raise ValueError("OpenAI response did not contain output text.")
+    return result
+
+
+async def _create_response(input_text: str, instructions: str | None = None) -> str:
+    payload = {
+        "model": OPENAI_MODEL,
+        "input": input_text,
+    }
+    if instructions:
+        payload["instructions"] = instructions
+
+    async with httpx.AsyncClient(timeout=60) as client:
+        response = await client.post(API_URL, headers=HEADERS, json=payload)
+        response.raise_for_status()
+        return _extract_output_text(response.json())
+
+
 async def get_manager_response(system_prompt: str, messages: list[dict]) -> str:
     dialog_text = _dialog_to_text(messages)
-
-    response = await client.responses.create(
-        model=OPENAI_MODEL,
-        instructions=system_prompt,
-        input=(
-            "Ниже история диалога между клиентом и менеджером.\n"
-            "Продолжи разговор одной следующей репликой менеджера.\n"
-            "Пиши только текст ответа менеджера, без префиксов и без пояснений.\n\n"
-            f"{dialog_text}"
-        ),
+    input_text = (
+        "Ниже история диалога между клиентом и менеджером.\n"
+        "Продолжи разговор одной следующей репликой менеджера.\n"
+        "Пиши только текст ответа менеджера, без префиксов и без пояснений.\n\n"
+        f"{dialog_text}"
     )
-    return response.output_text.strip()
+    return await _create_response(input_text=input_text, instructions=system_prompt)
 
 
 async def analyze_session(scenario_name: str, scenario_description: str, dialog: list[dict]) -> str:
@@ -35,9 +69,7 @@ async def analyze_session(scenario_name: str, scenario_description: str, dialog:
         for m in dialog
     )
 
-    response = await client.responses.create(
-        model=OPENAI_MODEL,
-        input=f"""Ты — эксперт по продажам автомобилей и тренер менеджеров.
+    input_text = f"""Ты — эксперт по продажам автомобилей и тренер менеджеров.
 Проанализируй диалог, в котором ИИ играл роль идеального менеджера, а пользователь — роль клиента.
 
 СЦЕНАРИЙ: {scenario_name}
@@ -58,6 +90,6 @@ async def analyze_session(scenario_name: str, scenario_description: str, dialog:
 - [2-3 конкретных приёма, которые стоит взять в работу]
 
 **Лучшая фраза менеджера в этом диалоге:**
-[Цитата + объяснение почему она эффективна]""",
-    )
-    return response.output_text.strip()
+[Цитата + объяснение почему она эффективна]"""
+
+    return await _create_response(input_text=input_text)
