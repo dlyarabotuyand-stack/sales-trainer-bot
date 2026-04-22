@@ -1,12 +1,14 @@
 # Sales Trainer Bot
 
-Telegram-бот для тренировки диалогов с клиентом. Бот работает через long polling, хранит данные в SQLite и использует Yandex Foundation Models для ответов и разбора диалогов.
+Telegram-бот для тренировки диалогов с клиентом. Бот работает через long polling, хранит данные в SQLite и использует OpenAI для ответов и разбора диалогов.
 
 ## Что нужно для запуска
 
 - `TELEGRAM_BOT_TOKEN`
-- `YANDEX_API_KEY`
-- `YANDEX_FOLDER_ID`
+- `OPENAI_API_KEY`
+- `OPENAI_MODEL`:
+  - можно не задавать и оставить значение по умолчанию
+  - по умолчанию используется `gpt-5.4-mini`
 - `DATABASE_PATH`:
   - локально: `bot.db`
   - на хостинге с постоянным диском: например `/data/bot.db`
@@ -24,6 +26,19 @@ python bot.py
 ```
 
 Если обязательных переменных не хватает, бот завершится с понятной ошибкой при старте.
+
+## Где взять новый OpenAI API key
+
+1. Зайдите на [platform.openai.com](https://platform.openai.com/).
+2. Войдите в аккаунт OpenAI.
+3. Откройте раздел API keys в настройках платформы.
+4. Создайте новый secret key.
+5. Сохраните его сразу, потому что потом он целиком не показывается.
+
+По официальной документации OpenAI использует API keys для аутентификации и передаёт их через Bearer header:
+
+- [API Overview](https://developers.openai.com/api/reference/overview)
+- [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create)
 
 ## Что важно для постоянной работы
 
@@ -60,8 +75,8 @@ python bot.py
 3. Подключить его в `/data`.
 4. Задать secrets:
    - `TELEGRAM_BOT_TOKEN`
-   - `YANDEX_API_KEY`
-   - `YANDEX_FOLDER_ID`
+   - `OPENAI_API_KEY`
+   - `OPENAI_MODEL=gpt-5.4-mini`
    - `DATABASE_PATH=/data/bot.db`
    - `PORT=8080`
 5. Выполнить `fly deploy`.

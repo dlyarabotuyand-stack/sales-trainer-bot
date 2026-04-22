@@ -4,14 +4,13 @@ from dotenv import load_dotenv
 load_dotenv()
 
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
-YANDEX_API_KEY = os.getenv("YANDEX_API_KEY", "")
-YANDEX_FOLDER_ID = os.getenv("YANDEX_FOLDER_ID", "")
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 DATABASE_PATH = os.getenv("DATABASE_PATH", "bot.db")
 PORT = int(os.getenv("PORT", "8080"))
 
 MAX_EXCHANGES = 8
 WARN_AT_EXCHANGE = 5
-YANDEX_MODEL = "yandexgpt-lite"
+OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-5.4-mini")
 
 
 def validate_config() -> None:
@@ -19,10 +18,8 @@ def validate_config() -> None:
 
     if not TELEGRAM_BOT_TOKEN:
         missing.append("TELEGRAM_BOT_TOKEN")
-    if not YANDEX_API_KEY:
-        missing.append("YANDEX_API_KEY")
-    if not YANDEX_FOLDER_ID:
-        missing.append("YANDEX_FOLDER_ID")
+    if not OPENAI_API_KEY:
+        missing.append("OPENAI_API_KEY")
 
     if missing:
         names = ", ".join(missing)

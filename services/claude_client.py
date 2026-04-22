@@ -1,32 +1,32 @@
-import re
-import httpx
-from config import YANDEX_API_KEY, YANDEX_FOLDER_ID, YANDEX_MODEL
+from openai import AsyncOpenAI
 
-API_URL = "https://llm.api.cloud.yandex.net/foundationModels/v1/completion"
-HEADERS = {
-    "Authorization": f"Api-Key {YANDEX_API_KEY}",
-    "x-folder-id": YANDEX_FOLDER_ID,
-    "Content-Type": "application/json"
-}
+from config import OPENAI_API_KEY, OPENAI_MODEL
+
+client = AsyncOpenAI(api_key=OPENAI_API_KEY)
 
 
-def _convert_messages(system_prompt: str, messages: list[dict]) -> list[dict]:
-    result = [{"role": "system", "text": system_prompt}]
-    for m in messages[-20:]:
-        result.append({"role": m["role"], "text": m["content"]})
-    return result
+def _dialog_to_text(messages: list[dict]) -> str:
+    lines = []
+    for message in messages[-20:]:
+        role = "КЛИЕНТ" if message["role"] == "user" else "МЕНЕДЖЕР"
+        lines.append(f"{role}: {message['content']}")
+    return "\n".join(lines)
 
 
 async def get_manager_response(system_prompt: str, messages: list[dict]) -> str:
-    payload = {
-        "modelUri": f"gpt://{YANDEX_FOLDER_ID}/{YANDEX_MODEL}/latest",
-        "completionOptions": {"stream": False, "temperature": 0.7, "maxTokens": 300},
-        "messages": _convert_messages(system_prompt, messages)
-    }
-    async with httpx.AsyncClient(timeout=30) as client:
-        response = await client.post(API_URL, headers=HEADERS, json=payload)
-        response.raise_for_status()
-        return response.json()["result"]["alternatives"][0]["message"]["text"]
+    dialog_text = _dialog_to_text(messages)
+
+    response = await client.responses.create(
+        model=OPENAI_MODEL,
+        instructions=system_prompt,
+        input=(
+            "Ниже история диалога между клиентом и менеджером.\n"
+            "Продолжи разговор одной следующей репликой менеджера.\n"
+            "Пиши только текст ответа менеджера, без префиксов и без пояснений.\n\n"
+            f"{dialog_text}"
+        ),
+    )
+    return response.output_text.strip()
 
 
 async def analyze_session(scenario_name: str, scenario_description: str, dialog: list[dict]) -> str:
@@ -35,7 +35,9 @@ async def analyze_session(scenario_name: str, scenario_description: str, dialog:
         for m in dialog
     )
 
-    prompt = f"""Ты — эксперт по продажам автомобилей и тренер менеджеров.
+    response = await client.responses.create(
+        model=OPENAI_MODEL,
+        input=f"""Ты — эксперт по продажам автомобилей и тренер менеджеров.
 Проанализируй диалог, в котором ИИ играл роль идеального менеджера, а пользователь — роль клиента.
 
 СЦЕНАРИЙ: {scenario_name}
@@ -56,15 +58,6 @@ async def analyze_session(scenario_name: str, scenario_description: str, dialog:
 - [2-3 конкретных приёма, которые стоит взять в работу]
 
 **Лучшая фраза менеджера в этом диалоге:**
-[Цитата + объяснение почему она эффективна]"""
-
-    payload = {
-        "modelUri": f"gpt://{YANDEX_FOLDER_ID}/{YANDEX_MODEL}/latest",
-        "completionOptions": {"stream": False, "temperature": 0.5, "maxTokens": 1000},
-        "messages": [{"role": "user", "text": prompt}]
-    }
-
-    async with httpx.AsyncClient(timeout=60) as client:
-        response = await client.post(API_URL, headers=HEADERS, json=payload)
-        response.raise_for_status()
-        return response.json()["result"]["alternatives"][0]["message"]["text"]
+[Цитата + объяснение почему она эффективна]""",
+    )
+    return response.output_text.strip()
