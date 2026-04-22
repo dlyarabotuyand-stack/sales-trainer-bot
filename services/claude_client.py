@@ -18,19 +18,32 @@ def _dialog_to_text(messages: list[dict]) -> str:
 
 
 def _extract_output_text(payload: dict) -> str:
-    text = payload.get("output_text", "").strip()
+    text = payload.get("output_text", "")
+    if isinstance(text, str):
+        text = text.strip()
     if text:
         return text
 
     chunks = []
     for item in payload.get("output", []):
-        if item.get("type") != "message":
-            continue
-        for content in item.get("content", []):
-            if content.get("type") == "output_text":
-                value = content.get("text", "").strip()
-                if value:
-                    chunks.append(value)
+        if item.get("type") == "message":
+            contents = item.get("content", [])
+        else:
+            contents = [item]
+        for content in contents:
+            content_type = content.get("type")
+            value = content.get("text", "")
+
+            if isinstance(value, dict):
+                value = value.get("value", "")
+
+            if not isinstance(value, str):
+                value = str(value or "")
+
+            value = value.strip()
+
+            if content_type in {"output_text", "text"} and value:
+                chunks.append(value)
 
     result = "\n".join(chunks).strip()
     if not result:
