@@ -7,7 +7,7 @@ from telegram.ext import (
     CallbackQueryHandler, filters
 )
 
-from config import TELEGRAM_BOT_TOKEN, PORT
+from config import TELEGRAM_BOT_TOKEN, PORT, validate_config
 from database import init_db
 from handlers.start import start, help_command
 from handlers.training import train, scenario_callback, handle_message, stop
@@ -43,6 +43,7 @@ async def post_init(application: Application) -> None:
 
 def main():
     import asyncio
+    validate_config()
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
 
