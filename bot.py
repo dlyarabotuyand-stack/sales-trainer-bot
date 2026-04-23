@@ -10,7 +10,7 @@ from telegram.ext import (
 from config import TELEGRAM_BOT_TOKEN, PORT, validate_config
 from database import init_db
 from handlers.start import start, help_command
-from handlers.training import train, scenario_callback, handle_message, stop
+from handlers.training import train, channel_callback, scenario_callback, handle_message, stop
 from handlers.reference import reference, reference_callback, reference_back_callback
 from handlers.stats import stats
 
@@ -63,6 +63,7 @@ def main():
     application.add_handler(CommandHandler("stats", stats))
 
     # Callback кнопок
+    application.add_handler(CallbackQueryHandler(channel_callback, pattern=r"^channel_"))
     application.add_handler(CallbackQueryHandler(scenario_callback, pattern=r"^scenario_"))
     application.add_handler(CallbackQueryHandler(reference_back_callback, pattern=r"^ref_back$"))
     application.add_handler(CallbackQueryHandler(reference_callback, pattern=r"^ref_"))

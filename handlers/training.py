@@ -1,10 +1,12 @@
 import asyncio
+import logging
+import random
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
 from telegram.constants import ChatAction
 
 from config import MAX_EXCHANGES, WARN_AT_EXCHANGE
-from data.scenarios import SCENARIOS, SCENARIO_LIST
+from data.scenarios import CHANNELS, SCENARIOS, SCENARIOS_BY_CHANNEL
 from database import (
     create_session, save_message, increment_exchanges,
     complete_session, abandon_session, get_session_messages, update_user_stats
@@ -12,16 +14,35 @@ from database import (
 from services.claude_client import get_manager_response, analyze_session
 from services.session_manager import session_manager
 
+logger = logging.getLogger(__name__)
 
-def _scenario_keyboard():
+
+def _channel_keyboard():
     buttons = []
-    for key in SCENARIO_LIST:
-        s = SCENARIOS[key]
+    for key, channel in CHANNELS.items():
         buttons.append([InlineKeyboardButton(
-            f"{s['emoji']} {s['name']}",
-            callback_data=f"scenario_{key}"
+            f"{channel['emoji']} {channel['name']}",
+            callback_data=f"channel_{key}"
         )])
-    buttons.append([InlineKeyboardButton("🎲 Случайный сценарий", callback_data="scenario_random")])
+    return InlineKeyboardMarkup(buttons)
+
+
+def _scenario_keyboard(channel_key: str):
+    buttons = []
+    for scenario_key in SCENARIOS_BY_CHANNEL.get(channel_key, []):
+        scenario = SCENARIOS[scenario_key]
+        buttons.append([InlineKeyboardButton(
+            f"{scenario['emoji']} {scenario['name']}",
+            callback_data=f"scenario_{scenario_key}"
+        )])
+
+    if buttons:
+        buttons.append([InlineKeyboardButton(
+            "🎲 Случайный сценарий",
+            callback_data=f"scenario_random_{channel_key}"
+        )])
+
+    buttons.append([InlineKeyboardButton("← Назад к форматам", callback_data="channel_back")])
     return InlineKeyboardMarkup(buttons)
 
 
@@ -35,8 +56,43 @@ async def train(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     await update.message.reply_text(
-        "Выберите сценарий для тренировки:",
-        reply_markup=_scenario_keyboard()
+        "Выберите формат тренировки:",
+        reply_markup=_channel_keyboard()
+    )
+
+
+async def channel_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+
+    channel_key = query.data.replace("channel_", "")
+
+    if channel_key == "back":
+        await query.edit_message_text(
+            "Выберите формат тренировки:",
+            reply_markup=_channel_keyboard()
+        )
+        return
+
+    channel = CHANNELS.get(channel_key)
+    if not channel:
+        await query.edit_message_text("Не удалось определить формат. Попробуйте /train заново.")
+        return
+
+    scenario_keys = SCENARIOS_BY_CHANNEL.get(channel_key, [])
+    if not scenario_keys:
+        await query.edit_message_text(
+            f"{channel['emoji']} *{channel['name']}*\n\n"
+            "Эта ветка пока готовится. Сначала заполним сценарии, и она появится здесь.",
+            parse_mode="Markdown",
+            reply_markup=_scenario_keyboard(channel_key)
+        )
+        return
+
+    await query.edit_message_text(
+        f"Выберите сценарий для формата {channel['emoji']} *{channel['name']}*:",
+        parse_mode="Markdown",
+        reply_markup=_scenario_keyboard(channel_key)
     )
 
 
@@ -45,16 +101,23 @@ async def scenario_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.answer()
 
     user_id = query.from_user.id
-    data = query.data  # "scenario_wants_autocheck" или "scenario_random"
+    data = query.data
 
     if session_manager.has_active(user_id):
         await query.edit_message_text("У вас уже идёт тренировка. Завершите её командой /stop")
         return
 
     scenario_key = data.replace("scenario_", "")
-    if scenario_key == "random":
-        import random
-        scenario_key = random.choice(SCENARIO_LIST)
+    if scenario_key.startswith("random_"):
+        channel_key = scenario_key.replace("random_", "")
+        channel_scenarios = SCENARIOS_BY_CHANNEL.get(channel_key, [])
+        if not channel_scenarios:
+            await query.edit_message_text(
+                "В этой ветке пока нет сценариев. Вернитесь назад и выберите другой формат.",
+                reply_markup=_scenario_keyboard(channel_key)
+            )
+            return
+        scenario_key = random.choice(channel_scenarios)
 
     scenario = SCENARIOS[scenario_key]
 
@@ -92,6 +155,7 @@ async def scenario_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             messages=session_manager.get(user_id).messages
         )
     except Exception:
+        logger.exception("Failed to get initial manager response")
         await query.message.reply_text("Ошибка связи с ИИ. Попробуйте ещё раз или выберите /train заново.")
         session_manager.remove(user_id)
         await abandon_session(session_id)
@@ -138,7 +202,8 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             system_prompt=scenario["manager_system_prompt"],
             messages=session.messages
         )
-    except Exception as e:
+    except Exception:
+        logger.exception("Failed to get follow-up manager response")
         await update.message.reply_text("Ошибка связи с ИИ. Попробуйте ещё раз.")
         return
 
@@ -191,6 +256,7 @@ async def _finish_session(update, context, user_id: int, session, scenario: dict
             dialog=dialog
         )
     except Exception:
+        logger.exception("Failed to analyze session feedback")
         feedback = "Не удалось получить разбор. Попробуйте следующую тренировку."
 
     # Завершаем сессию в БД
