@@ -265,10 +265,7 @@ async def _finish_session(update, context, user_id: int, session, scenario: dict
 
     session_manager.remove(user_id)
 
-    await update.message.reply_text(
-        f"📝 *Разбор тренировки*\n\n{feedback}",
-        parse_mode="Markdown"
-    )
+    await update.message.reply_text(f"📝 Разбор тренировки\n\n{feedback}")
     await update.message.reply_text(
         "Начать новую тренировку: /train\nПосмотреть статистику: /stats"
     )
