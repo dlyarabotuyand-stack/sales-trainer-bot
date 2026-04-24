@@ -51,7 +51,11 @@ def _extract_output_text(payload: dict) -> str:
     return result
 
 
-async def _create_response(input_text: str, instructions: str | None = None) -> str:
+async def _create_response(
+    input_text: str,
+    instructions: str | None = None,
+    timeout_seconds: int = 60,
+) -> str:
     payload = {
         "model": OPENAI_MODEL,
         "input": input_text,
@@ -59,7 +63,7 @@ async def _create_response(input_text: str, instructions: str | None = None) -> 
     if instructions:
         payload["instructions"] = instructions
 
-    async with httpx.AsyncClient(timeout=60) as client:
+    async with httpx.AsyncClient(timeout=timeout_seconds) as client:
         response = await client.post(API_URL, headers=HEADERS, json=payload)
         response.raise_for_status()
         return _extract_output_text(response.json())
@@ -105,4 +109,5 @@ async def analyze_session(scenario_name: str, scenario_description: str, dialog:
 **Лучшая фраза менеджера в этом диалоге:**
 [Цитата + объяснение почему она эффективна]"""
 
-    return await _create_response(input_text=input_text)
+    # Разбор всегда тяжелее обычной реплики менеджера, поэтому даём ему больше времени.
+    return await _create_response(input_text=input_text, timeout_seconds=180)
